@@ -37,3 +37,9 @@
 - [可编辑组件](maps/AttackOnHero/ComponentList.SC2Components) 和 [Galaxy 源码](src/galaxy/) 与成品一起交付。F6 打开「Attack On Hero」可编辑脚本，保存实验副本时请另取文件名。
 - [空白基础版](dist/AOH_Foundation.SC2Map) 只保留建图起点，不包含玩法。后续开发请读 [工程说明](docs/architecture.md)、[协作规则](AGENTS.md) 和 [验收记录](docs/acceptance.md)。
 - 使用 [VoVanRusLvSC2 / SC2EditorMCP](https://github.com/VoVanRusLvSC2/SC2EditorMCP) v1.22.0（SC2Editor-MCP-Codex）生成和封包。本项目借鉴双路守点与按击杀晋升的机制，角色及精英采用原创设定，通过标准依赖引用游戏原生单位。
+
+## 开源许可
+
+本项目作者有权授权的原创代码（包括 Galaxy 脚本和构建工具）采用 [MIT 许可证](LICENSE)。复制或分发这些代码的全部或实质性部分时，请保留版权声明和许可声明。
+
+《星际争霸 II》的游戏资源、商标及第三方工具不在本项目的授权范围内。运行地图仍需自行安装游戏和标准 Liberty 数据。
