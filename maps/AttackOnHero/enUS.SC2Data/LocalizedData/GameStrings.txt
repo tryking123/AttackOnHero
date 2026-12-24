@@ -1,0 +1,10 @@
+DocInfo/Name=Attack On Hero
+DocInfo/DescShort=Hold the northern command center against 36 waves on two lanes.
+DocInfo/DescLong=Hold the northern command center against 36 waves on two lanes.
+MapInfo/Player00/Name=Neutral
+MapInfo/Player01/Name=Player 1
+MapInfo/Player15/Name=Hostile
+Unit/Name/Marine=Kestrel
+Unit/Name/EngineeringBay=Armory
+Unit/Name/SupplyDepot=Aid Station
+Unit/Name/CommandCenter=Frontier HQ

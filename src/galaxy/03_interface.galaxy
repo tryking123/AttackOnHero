@@ -1,0 +1,156 @@
+void label (int id, string value) {
+    DialogControlSetPropertyAsText(id, c_triggerControlPropertyText, localTeam, StringToText(value));
+}
+
+int panelPart (int parent, int kind, int x, int y, int w, int h, string caption, string hint) {
+    int id = DialogControlCreate(parent, kind);
+    DialogControlSetSize(id, localTeam, w, h);
+    DialogControlSetPosition(id, localTeam, c_anchorTopLeft, x, y);
+    DialogControlSetVisible(id, localTeam, true);
+    label(id, caption);
+    if (hint != "") { DialogControlSetPropertyAsText(id, c_triggerControlPropertyTooltip, localTeam, StringToText(hint)); }
+    return id;
+}
+
+void toggleWorkshop (bool open) {
+    storeOpen = open;
+    DialogSetVisible(workshop, localTeam, open);
+}
+
+void refresh () {
+    int i = 0;
+    string value;
+    string status;
+    if (pauseLeft > 0) {
+        status = "第 " + IntToString(waveNo + 1) + " 波   ·   " + IntToString(pauseLeft) + " 秒后";
+        if ((waveNo + 1) % 5 == 0) { status += "   英雄来袭"; }
+    }
+    else {
+        status = "第 " + IntToString(waveNo) + " / 36 波   ·   敌军 " + IntToString(live);
+    }
+    label(line1, "<c val=\"65DFFF\">ATTACK ON HERO</c>     " + status);
+    value = "铁隼  Lv." + IntToString(level) + "     击杀 " + IntToString(kills) + "/" + IntToString(level * (level + 3));
+    if (respawn > 0) { value = "重返战场  " + IntToString(respawn) + " 秒"; }
+    else if (overdrive > 0) { value += "   超载 " + IntToString(overdrive) + "s"; }
+    label(line2, value);
+    label(line3, "基地 " + IntToString(UnitGetPropertyInt(hq, c_unitPropLife, true)) + " / 4500     攻 +" + IntToString(arms) + "    防 +" + IntToString(plate));
+    while (i < 4) {
+        value = skill[i];
+        if (level < needed[i]) { value += "  Lv." + IntToString(needed[i]); }
+        else if (cooldown[i] > 0) { value += "  " + IntToString(cooldown[i]) + "s"; }
+        label(buttons[i], value);
+        DialogControlSetEnabled(buttons[i], localTeam, level >= needed[i] && cooldown[i] == 0 && respawn == 0);
+        i += 1;
+    }
+    label(buyA, "U   火力强化     " + IntToString(arms) + "  →  " + IntToString(arms + 1));
+    label(buyD, "I    装甲强化     " + IntToString(plate) + "  →  " + IntToString(plate + 1));
+    DialogControlSetEnabled(nextBtn, localTeam, pauseLeft > 0);
+}
+
+bool clickHUD (bool check, bool run) {
+    int id = EventDialogControl();
+    int i = 0;
+    if (finished) { return true; }
+    while (i < 4) {
+        if (id == buttons[i]) { cast(i); }
+        i += 1;
+    }
+    if (id == focusBtn) { selectGunner(); }
+    if (id == storeBtn) { toggleWorkshop(!storeOpen); }
+    if (id == buyA) { improve(true); }
+    if (id == buyD) { improve(false); }
+    if (id == nextBtn && pauseLeft > 0) { pauseLeft = 1; }
+    refresh();
+    return true;
+}
+
+void commandKey (int key) {
+    if (finished) { return; }
+    if (key == c_keyQ) { cast(0); }
+    if (key == c_keyW) { cast(1); }
+    if (key == c_keyE) { cast(2); }
+    if (key == c_keyR) { cast(3); }
+    if (key == c_keyU) { improve(true); }
+    if (key == c_keyI) { improve(false); }
+    if (key == c_keyF3) { selectGunner(); }
+    if (key == c_keyF4) { toggleWorkshop(!storeOpen); }
+    refresh();
+}
+
+bool keyboard (bool check, bool run) {
+    commandKey(EventKeyPressed());
+    return true;
+}
+
+// The same commands remain usable with custom key layouts and in local client tests.
+bool chatControl (bool check, bool run) {
+    string line = EventChatMessage(false);
+    if (line == "-shop") { commandKey(c_keyF4); }
+    if (line == "-u") { commandKey(c_keyU); }
+    if (line == "-i") { commandKey(c_keyI); }
+    if (line == "-q") { commandKey(c_keyQ); }
+    if (line == "-w") { commandKey(c_keyW); }
+    if (line == "-e") { commandKey(c_keyE); }
+    if (line == "-r") { commandKey(c_keyR); }
+    return true;
+}
+
+bool openBay (bool check, bool run) {
+    if (EventUnit() == forge && !finished) { toggleWorkshop(true); }
+    return true;
+}
+
+void buildHUD () {
+    int b = c_triggerControlTypeButton;
+    int l = c_triggerControlTypeLabel;
+    int i = 0;
+    trigger t;
+    needed[0] = 1;
+    needed[1] = 2;
+    needed[2] = 4;
+    needed[3] = 6;
+    skill[0] = "Q  榴弹";
+    skill[1] = "W  超载";
+    skill[2] = "E  抢修";
+    skill[3] = "R  轰炸";
+    hud = DialogCreate(414, 257, c_anchorTopLeft, 12, 54, false);
+    line1 = panelPart(hud, l, 27, 24, 370, 26, "", "");
+    line2 = panelPart(hud, l, 27, 54, 364, 26, "", "");
+    line3 = panelPart(hud, l, 27, 83, 364, 26, "", "");
+    buttons[0] = panelPart(hud, b, 20, 112, 185, 40, "", "轰击 15 格内最近敌人，伤害半径 5.5 格。冷却 6 秒。");
+    buttons[1] = panelPart(hud, b, 208, 112, 185, 40, "", "8 秒内机枪火力翻倍。冷却 18 秒。");
+    buttons[2] = panelPart(hud, b, 20, 152, 185, 40, "", "恢复自身生命并为基地修复 400 点耐久。冷却 22 秒。");
+    buttons[3] = panelPart(hud, b, 208, 152, 185, 40, "", "向两路所有敌人发动空袭。冷却 45 秒。");
+    focusBtn = panelPart(hud, b, 20, 195, 118, 40, "F3  英雄", "选中铁隼并移动镜头");
+    storeBtn = panelPart(hud, b, 139, 195, 132, 40, "F4 升级", "远程打开或收起基地西侧的升级房");
+    nextBtn = panelPart(hud, b, 272, 195, 121, 40, "迎战", "跳过本次休整");
+    workshop = DialogCreate(414, 188, c_anchorTopLeft, 12, 314, false);
+    panelPart(workshop, l, 26, 22, 368, 28, "<c val=\"FFCE73\">升级房</c>     即时生效  ·  可连续购买", "");
+    panelPart(workshop, l, 26, 50, 368, 24, "每级 25 晶矿，晶矿不足时用 12 瓦斯", "");
+    buyA = panelPart(workshop, b, 22, 79, 368, 41, "", "每级增加 6 点机枪伤害");
+    buyD = panelPart(workshop, b, 22, 121, 368, 41, "", "每级增加 1 点护甲、55 点生命上限和当前生命");
+    DialogSetVisible(hud, localTeam, true);
+    toggleWorkshop(false);
+    t = TriggerCreate("clickHUD");
+    while (i < 4) {
+        TriggerAddEventDialogControl(t, 1, buttons[i], c_triggerControlEventTypeClick);
+        i += 1;
+    }
+    TriggerAddEventDialogControl(t, 1, focusBtn, c_triggerControlEventTypeClick);
+    TriggerAddEventDialogControl(t, 1, storeBtn, c_triggerControlEventTypeClick);
+    TriggerAddEventDialogControl(t, 1, nextBtn, c_triggerControlEventTypeClick);
+    TriggerAddEventDialogControl(t, 1, buyA, c_triggerControlEventTypeClick);
+    TriggerAddEventDialogControl(t, 1, buyD, c_triggerControlEventTypeClick);
+    t = TriggerCreate("keyboard");
+    TriggerAddEventKeyPressed(t, 1, c_keyQ, true, 2, 2, 2);
+    TriggerAddEventKeyPressed(t, 1, c_keyW, true, 2, 2, 2);
+    TriggerAddEventKeyPressed(t, 1, c_keyE, true, 2, 2, 2);
+    TriggerAddEventKeyPressed(t, 1, c_keyR, true, 2, 2, 2);
+    TriggerAddEventKeyPressed(t, 1, c_keyU, true, 2, 2, 2);
+    TriggerAddEventKeyPressed(t, 1, c_keyI, true, 2, 2, 2);
+    TriggerAddEventKeyPressed(t, 1, c_keyF3, true, 2, 2, 2);
+    TriggerAddEventKeyPressed(t, 1, c_keyF4, true, 2, 2, 2);
+    TriggerAddEventUnitSelected(TriggerCreate("openBay"), UnitRefFromUnit(forge), 1, true);
+    TriggerAddEventChatMessage(TriggerCreate("chatControl"), 1, "-", false);
+    refresh();
+}

@@ -1,0 +1,28 @@
+{
+  "name": "AttackOnHero",
+  "bytes": 1019845,
+  "sha256": "8c698db46c1fb2b669a69451873f19f18b3e67e661265d0cdbbca75ca4d9b535",
+  "stormRevision": "44ebfbfc109d76e2a85bbd5d8b0c949df7e65c6f",
+  "entries": 36,
+  "componentBytesMatch": true,
+  "players": [
+    [
+      0,
+      "Neutral",
+      ""
+    ],
+    [
+      1,
+      "User",
+      "Terr"
+    ],
+    [
+      15,
+      "Hostile",
+      "Zerg"
+    ]
+  ],
+  "scriptMatchesSourceAndTriggerBlock": true,
+  "editor": "separate",
+  "game": "separate"
+}

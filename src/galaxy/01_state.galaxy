@@ -1,0 +1,173 @@
+// The power deltas and timers are independent of the wall clock.
+const int LAST_WAVE = 36;
+unit hq;
+unit hero;
+unit forge;
+unit clinic;
+playergroup localTeam;
+unit[72] mob;
+int[72] role;
+int[72] lane;
+int[72] stage;
+int[72] mark;
+int[72] stuck;
+fixed[72] lastY;
+int spawned;
+int live;
+int waveNo;
+int age;
+int pauseLeft = 10;
+int kills;
+int level = 1;
+int arms;
+int plate;
+int respawn;
+int overdrive;
+int boostL;
+int boostR;
+int[4] cooldown;
+int[4] needed;
+string[4] skill;
+int[4] buttons;
+int hud;
+int line1;
+int line2;
+int line3;
+int workshop;
+int buyA;
+int buyD;
+int focusBtn;
+int storeBtn;
+int nextBtn;
+int heroTag;
+bool storeOpen;
+bool finished;
+
+void say (string s) {
+    UIDisplayMessage(localTeam, c_messageAreaSubtitle, StringToText(s));
+}
+
+int signAt (point p, string s, fixed z) {
+    int tag = TextTagCreate(StringToText(s), 15, p, z, true, false, localTeam);
+    TextTagSetTextShadow(tag, true);
+    return tag;
+}
+
+void floatAt (point p, string s) {
+    int tag = signAt(p, s, 1.7);
+    TextTagSetTime(tag, c_textTagTimeDuration, 1.7);
+    TextTagSetTime(tag, c_textTagTimeFadeOut, 0.85);
+    TextTagSetVelocity(tag, 1.0, 90.0);
+}
+
+void repair (unit u, int amount) {
+    int hp = UnitGetPropertyInt(u, c_unitPropLife, true) + amount;
+    int cap = UnitGetPropertyInt(u, c_unitPropLifeMax, true);
+    if (hp > cap) { hp = cap; }
+    UnitSetPropertyInt(u, c_unitPropLife, hp);
+}
+
+void selectGunner () {
+    UnitClearSelection(1);
+    if (UnitIsAlive(hero)) {
+        UnitSelect(hero, 1, true);
+        CameraPan(1, UnitGetPosition(hero), 0.25, 0.0, 0.0, false);
+    }
+    else {
+        CameraPan(1, UnitGetPosition(hq), 0.25, 0.0, 0.0, false);
+    }
+}
+
+void applyStats () {
+    int maxLife = 600 + (level - 1) * 32 + 55 * plate;
+    int damage = 21 + level * 3 + arms * 6;
+    if (overdrive > 0) { damage = damage * 2; }
+    // The Liberty catalog spells both the weapon and its damage effect GuassRifle.
+    CatalogFieldValueSet(c_gameCatalogEffect, "GuassRifle", "Amount", 1, IntToString(damage));
+    CatalogFieldValueSet(c_gameCatalogUnit, "Marine", "LifeArmor", 1, IntToString(plate + 1));
+    if (UnitIsAlive(hero)) {
+        UnitSetPropertyInt(hero, c_unitPropLifeMax, maxLife);
+        TextTagSetText(heroTag, StringToText("<c val=\"7EEDFF\">铁隼   Lv." + IntToString(level) + "</c>"));
+    }
+}
+
+void armGunner () {
+    // Galaxy scale arguments are percentages.
+    UnitSetScale(hero, 165.0, 165.0, 165.0);
+    UnitAbilityEnable(hero, "Stimpack", false);
+    heroTag = signAt(UnitGetPosition(hero), "", 3.25);
+    TextTagAttachToUnit(heroTag, hero, 3.25);
+    applyStats();
+    repair(hero, 100000);
+    UnitControlGroupAddUnit(1, 1, hero);
+    selectGunner();
+}
+
+void improve (bool offense) {
+    int costType = c_playerPropMinerals;
+    int price = 25;
+    if (!storeOpen || !UnitIsAlive(forge)) { return; }
+    if (PlayerGetPropertyInt(1, costType) < price) {
+        costType = c_playerPropVespene;
+        price = 12;
+        if (PlayerGetPropertyInt(1, costType) < price) {
+            say("资源不足   每次需要 25 晶矿或 12 瓦斯");
+            return;
+        }
+    }
+    PlayerModifyPropertyInt(1, costType, c_playerPropOperSubtract, price);
+    if (offense) { arms += 1; }
+    else { plate += 1; }
+    applyStats();
+    if (!offense && UnitIsAlive(hero)) { repair(hero, 55); }
+}
+
+void earn (unit u) {
+    int m = (UnitTypeGetCost(UnitGetType(u), c_unitCostMinerals) + 9) / 10;
+    int g = (UnitTypeGetCost(UnitGetType(u), c_unitCostVespene) + 9) / 10;
+    string reward = "<c val=\"65DFFF\">+" + IntToString(m) + "</c>";
+    int i = 0;
+    PlayerModifyPropertyInt(1, c_playerPropMinerals, c_playerPropOperAdd, m);
+    PlayerModifyPropertyInt(1, c_playerPropVespene, c_playerPropOperAdd, g);
+    if (g > 0) { reward += "  <c val=\"91F37F\">+" + IntToString(g) + "</c>"; }
+    floatAt(UnitGetPosition(u), reward);
+    kills += 1;
+    if (kills >= level * (level + 3)) {
+        level += 1;
+        applyStats();
+        if (UnitIsAlive(hero)) { repair(hero, 180); }
+        while (i < 4) {
+            if (level == needed[i]) { say("晋升 Lv." + IntToString(level) + "    解锁 " + skill[i]); }
+            i += 1;
+        }
+    }
+}
+
+bool onDeath (bool check, bool run) {
+    unit dead = EventUnit();
+    int i = 0;
+    if (finished) { return true; }
+    if (dead == hq) {
+        finished = true;
+        say("指挥中心失守");
+        GameOver(1, c_gameOverDefeat, true, true);
+    }
+    else if (dead == hero) {
+        respawn = 8;
+        TextTagDestroy(heroTag);
+        say("铁隼阵亡    8 秒后在基地重返战场");
+    }
+    else {
+        while (i < spawned) {
+            if (mob[i] == dead) {
+                mob[i] = null;
+                live -= 1;
+                if (mark[i] != 0) { TextTagDestroy(mark[i]); }
+                earn(dead);
+                return true;
+            }
+            i += 1;
+        }
+    }
+    return true;
+}

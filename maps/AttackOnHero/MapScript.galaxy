@@ -1,0 +1,641 @@
+include "TriggerLibs/NativeLib"
+
+// The power deltas and timers are independent of the wall clock.
+const int LAST_WAVE = 36;
+unit hq;
+unit hero;
+unit forge;
+unit clinic;
+playergroup localTeam;
+unit[72] mob;
+int[72] role;
+int[72] lane;
+int[72] stage;
+int[72] mark;
+int[72] stuck;
+fixed[72] lastY;
+int spawned;
+int live;
+int waveNo;
+int age;
+int pauseLeft = 10;
+int kills;
+int level = 1;
+int arms;
+int plate;
+int respawn;
+int overdrive;
+int boostL;
+int boostR;
+int[4] cooldown;
+int[4] needed;
+string[4] skill;
+int[4] buttons;
+int hud;
+int line1;
+int line2;
+int line3;
+int workshop;
+int buyA;
+int buyD;
+int focusBtn;
+int storeBtn;
+int nextBtn;
+int heroTag;
+bool storeOpen;
+bool finished;
+
+void say (string s) {
+    UIDisplayMessage(localTeam, c_messageAreaSubtitle, StringToText(s));
+}
+
+int signAt (point p, string s, fixed z) {
+    int tag = TextTagCreate(StringToText(s), 15, p, z, true, false, localTeam);
+    TextTagSetTextShadow(tag, true);
+    return tag;
+}
+
+void floatAt (point p, string s) {
+    int tag = signAt(p, s, 1.7);
+    TextTagSetTime(tag, c_textTagTimeDuration, 1.7);
+    TextTagSetTime(tag, c_textTagTimeFadeOut, 0.85);
+    TextTagSetVelocity(tag, 1.0, 90.0);
+}
+
+void repair (unit u, int amount) {
+    int hp = UnitGetPropertyInt(u, c_unitPropLife, true) + amount;
+    int cap = UnitGetPropertyInt(u, c_unitPropLifeMax, true);
+    if (hp > cap) { hp = cap; }
+    UnitSetPropertyInt(u, c_unitPropLife, hp);
+}
+
+void selectGunner () {
+    UnitClearSelection(1);
+    if (UnitIsAlive(hero)) {
+        UnitSelect(hero, 1, true);
+        CameraPan(1, UnitGetPosition(hero), 0.25, 0.0, 0.0, false);
+    }
+    else {
+        CameraPan(1, UnitGetPosition(hq), 0.25, 0.0, 0.0, false);
+    }
+}
+
+void applyStats () {
+    int maxLife = 600 + (level - 1) * 32 + 55 * plate;
+    int damage = 21 + level * 3 + arms * 6;
+    if (overdrive > 0) { damage = damage * 2; }
+    // The Liberty catalog spells both the weapon and its damage effect GuassRifle.
+    CatalogFieldValueSet(c_gameCatalogEffect, "GuassRifle", "Amount", 1, IntToString(damage));
+    CatalogFieldValueSet(c_gameCatalogUnit, "Marine", "LifeArmor", 1, IntToString(plate + 1));
+    if (UnitIsAlive(hero)) {
+        UnitSetPropertyInt(hero, c_unitPropLifeMax, maxLife);
+        TextTagSetText(heroTag, StringToText("<c val=\"7EEDFF\">铁隼   Lv." + IntToString(level) + "</c>"));
+    }
+}
+
+void armGunner () {
+    // Galaxy scale arguments are percentages.
+    UnitSetScale(hero, 165.0, 165.0, 165.0);
+    UnitAbilityEnable(hero, "Stimpack", false);
+    heroTag = signAt(UnitGetPosition(hero), "", 3.25);
+    TextTagAttachToUnit(heroTag, hero, 3.25);
+    applyStats();
+    repair(hero, 100000);
+    UnitControlGroupAddUnit(1, 1, hero);
+    selectGunner();
+}
+
+void improve (bool offense) {
+    int costType = c_playerPropMinerals;
+    int price = 25;
+    if (!storeOpen || !UnitIsAlive(forge)) { return; }
+    if (PlayerGetPropertyInt(1, costType) < price) {
+        costType = c_playerPropVespene;
+        price = 12;
+        if (PlayerGetPropertyInt(1, costType) < price) {
+            say("资源不足   每次需要 25 晶矿或 12 瓦斯");
+            return;
+        }
+    }
+    PlayerModifyPropertyInt(1, costType, c_playerPropOperSubtract, price);
+    if (offense) { arms += 1; }
+    else { plate += 1; }
+    applyStats();
+    if (!offense && UnitIsAlive(hero)) { repair(hero, 55); }
+}
+
+void earn (unit u) {
+    int m = (UnitTypeGetCost(UnitGetType(u), c_unitCostMinerals) + 9) / 10;
+    int g = (UnitTypeGetCost(UnitGetType(u), c_unitCostVespene) + 9) / 10;
+    string reward = "<c val=\"65DFFF\">+" + IntToString(m) + "</c>";
+    int i = 0;
+    PlayerModifyPropertyInt(1, c_playerPropMinerals, c_playerPropOperAdd, m);
+    PlayerModifyPropertyInt(1, c_playerPropVespene, c_playerPropOperAdd, g);
+    if (g > 0) { reward += "  <c val=\"91F37F\">+" + IntToString(g) + "</c>"; }
+    floatAt(UnitGetPosition(u), reward);
+    kills += 1;
+    if (kills >= level * (level + 3)) {
+        level += 1;
+        applyStats();
+        if (UnitIsAlive(hero)) { repair(hero, 180); }
+        while (i < 4) {
+            if (level == needed[i]) { say("晋升 Lv." + IntToString(level) + "    解锁 " + skill[i]); }
+            i += 1;
+        }
+    }
+}
+
+bool onDeath (bool check, bool run) {
+    unit dead = EventUnit();
+    int i = 0;
+    if (finished) { return true; }
+    if (dead == hq) {
+        finished = true;
+        say("指挥中心失守");
+        GameOver(1, c_gameOverDefeat, true, true);
+    }
+    else if (dead == hero) {
+        respawn = 8;
+        TextTagDestroy(heroTag);
+        say("铁隼阵亡    8 秒后在基地重返战场");
+    }
+    else {
+        while (i < spawned) {
+            if (mob[i] == dead) {
+                mob[i] = null;
+                live -= 1;
+                if (mark[i] != 0) { TextTagDestroy(mark[i]); }
+                earn(dead);
+                return true;
+            }
+            i += 1;
+        }
+    }
+    return true;
+}
+
+point waypoint (int side, int step) {
+    if (step == 0) { return Point(64.0 + 15.0 * side, 16.0); }
+    if (step == 1) { return Point(64.0 + 10.0 * side, 43.0); }
+    if (step == 2) { return Point(64.0 + 13.0 * side, 70.0); }
+    if (step == 3) { return Point(64.0 + 4.0 * side, 93.0); }
+    return UnitGetPosition(hq);
+}
+
+void advance (int i) {
+    int j = stage[i];
+    int queue = c_orderQueueReplace;
+    while (j < 4) {
+        UnitIssueOrder(mob[i], OrderTargetingPoint(AbilityCommand("attack", 0), waypoint(lane[i], j)), queue);
+        queue = c_orderQueueAddToEnd;
+        j += 1;
+    }
+    UnitIssueOrder(mob[i], OrderTargetingPoint(AbilityCommand("attack", 0), UnitGetPosition(hq)), queue);
+}
+
+void enemy (string kind, int side, int elite, string title) {
+    int i = spawned;
+    int hp;
+    point p = PointWithOffset(waypoint(side, 0), IntToFixed((i % 5) - 2) * 1.4, IntToFixed((i / 5) % 5));
+    UnitCreate(1, kind, 0, 15, p, 90.0);
+    mob[i] = UnitLastCreated();
+    if (mob[i] == null) { return; }
+    stage[i] = 1;
+    lane[i] = side;
+    role[i] = elite;
+    stuck[i] = 0;
+    lastY[i] = 16.0;
+    mark[i] = 0;
+    hp = UnitGetPropertyInt(mob[i], c_unitPropLifeMax, true) + waveNo * 4;
+    if (elite != 0) {
+        hp = hp * 3 + waveNo * 55 + 300;
+        UnitSetScale(mob[i], 150.0, 150.0, 150.0);
+        UnitSetTeamColorIndex(mob[i], 4);
+        mark[i] = signAt(p, "<c val=\"FFAA64\">★  " + title + "</c>", 2.7);
+        TextTagAttachToUnit(mark[i], mob[i], 4.0);
+    }
+    UnitSetPropertyInt(mob[i], c_unitPropLifeMax, hp);
+    UnitSetPropertyInt(mob[i], c_unitPropLife, hp);
+    UnitSetPropertyFixed(mob[i], c_unitPropMovementSpeed, 3.35 + IntToFixed(waveNo) * 0.04);
+    advance(i);
+    live += 1;
+    spawned += 1;
+}
+
+void beginWave () {
+    int i = 0;
+    int side = -1;
+    int primary = -1;
+    string kind;
+    string message;
+    waveNo += 1;
+    age = 0;
+    spawned = 0;
+    pauseLeft = 0;
+    if (waveNo % 2 == 0) { primary = 1; }
+    while (i < 6 + waveNo) {
+        side = primary;
+        if (i % 3 == 1) { side = -primary; }
+        kind = "Zergling";
+        if (waveNo >= 2 && i % 4 == 0) { kind = "Roach"; }
+        if (waveNo >= 3 && i % 4 == 1) { kind = "Hydralisk"; }
+        if (waveNo >= 6 && i % 7 == 3) { kind = "Mutalisk"; }
+        if (waveNo >= 9 && i % 9 == 2) { kind = "Ultralisk"; }
+        enemy(kind, side, 0, "");
+        i += 1;
+    }
+    message = "第 " + IntToString(waveNo) + " 波";
+    if (primary < 0) { message += "    西线主攻"; }
+    else { message += "    东线主攻"; }
+    if (waveNo % 5 == 0) {
+        enemy("Ultralisk", primary, 1, "裂阵者");
+        enemy("Hydralisk", -primary, 2, "织血者");
+        message += "    英雄组  裂阵者 + 织血者";
+        if (waveNo >= 15) {
+            enemy("Mutalisk", primary, 3, "雷翼");
+            message += " + 雷翼";
+        }
+    }
+    if (waveNo == LAST_WAVE) { message += "    最后防线"; }
+    say(message);
+}
+
+void patrol () {
+    int i = 0;
+    int j;
+    unit u;
+    point p;
+    fixed y;
+    while (i < spawned) {
+        u = mob[i];
+        if (u != null && UnitIsAlive(u)) {
+            p = UnitGetPosition(u);
+            y = PointGetY(p);
+            if (stage[i] < 4 && y >= PointGetY(waypoint(lane[i], stage[i])) - 2.0) { stage[i] += 1; }
+            if (y <= lastY[i] + 0.1) { stuck[i] += 1; }
+            else { stuck[i] = 0; }
+            lastY[i] = y;
+            if (UnitOrderCount(u) == 0 || stuck[i] == 6 || stuck[i] % 15 == 14) {
+                if (stage[i] == 4 && (!UnitIsAlive(hero) || DistanceBetweenPoints(p, UnitGetPosition(hero)) > 9.0)) {
+                    UnitIssueOrder(u, OrderTargetingUnit(AbilityCommand("attack", 0), hq), c_orderQueueReplace);
+                }
+                else { advance(i); }
+            }
+            // A stranded attacker may rejoin its own route, never skip a defended chokepoint.
+            if (stuck[i] > 12 && DistanceBetweenPoints(p, UnitGetPosition(hq)) > 12.0 && (!UnitIsAlive(hero) || DistanceBetweenPoints(p, UnitGetPosition(hero)) > 10.0)) {
+                UnitSetPosition(u, PointWithOffset(p, 0.0, 2.0), false);
+                stuck[i] = 0;
+                advance(i);
+            }
+            if (role[i] == 1 && age % 6 == 0) {
+                if (UnitIsAlive(hero) && DistanceBetweenPoints(p, UnitGetPosition(hero)) < 4.5) { UnitDamage(u, "GuassRifle", hero, 65.0); }
+                if (DistanceBetweenPoints(p, UnitGetPosition(hq)) < 6.0) { UnitDamage(u, "GuassRifle", hq, 150.0); }
+                libNtve_gf_CreateExplosionAtPoint(1, libNtve_ge_ExplosionType_Zerg, p);
+            }
+            if (role[i] == 2 && age % 4 == 0) {
+                j = 0;
+                while (j < spawned) {
+                    if (mob[j] != null && DistanceBetweenPoints(p, UnitGetPosition(mob[j])) < 8.0) { repair(mob[j], 45); }
+                    j += 1;
+                }
+                floatAt(p, "<c val=\"90FF94\">群体再生</c>");
+            }
+            if (role[i] == 3 && age % 5 == 0 && UnitIsAlive(hero) && DistanceBetweenPoints(p, UnitGetPosition(hero)) < 10.0) {
+                UnitDamage(u, "GuassRifle", hero, 95.0);
+                libNtve_gf_CreateExplosionAtPoint(1, libNtve_ge_ExplosionType_Protoss, UnitGetPosition(hero));
+            }
+        }
+        i += 1;
+    }
+}
+
+void cast (int index) {
+    int i = 0;
+    point center;
+    fixed dist;
+    fixed best = 15.0;
+    if (!UnitIsAlive(hero) || level < needed[index] || cooldown[index] > 0) { return; }
+    if (index == 0) {
+        while (i < spawned) {
+            if (mob[i] != null) {
+                dist = DistanceBetweenPoints(UnitGetPosition(hero), UnitGetPosition(mob[i]));
+                if (dist < best) {
+                    best = dist;
+                    center = UnitGetPosition(mob[i]);
+                }
+            }
+            i += 1;
+        }
+        if (center == null) { say("15 格内没有目标"); return; }
+        cooldown[0] = 6;
+        libNtve_gf_CreateExplosionAtPoint(0, libNtve_ge_ExplosionType_Terran, center);
+        i = 0;
+        while (i < spawned) {
+            if (mob[i] != null && DistanceBetweenPoints(center, UnitGetPosition(mob[i])) <= 5.5) {
+                UnitDamage(hero, "GuassRifle", mob[i], 105.0 + 12.0 * level);
+            }
+            i += 1;
+        }
+    }
+    if (index == 1) {
+        if (overdrive >= 8) { say("火力加成仍在持续"); return; }
+        overdrive = 8;
+        cooldown[1] = 18;
+        applyStats();
+        floatAt(UnitGetPosition(hero), "火力翻倍");
+    }
+    if (index == 2) {
+        repair(hero, 350 + 60 * level);
+        repair(hq, 400);
+        cooldown[2] = 22;
+        floatAt(UnitGetPosition(hero), "<c val=\"80FFA1\">战地抢修</c>");
+    }
+    if (index == 3) {
+        if (live == 0) { return; }
+        cooldown[3] = 45;
+        while (i < spawned) {
+            if (mob[i] != null) {
+                if (i % 3 == 0) { libNtve_gf_CreateExplosionAtPoint(0, libNtve_ge_ExplosionType_Terran, UnitGetPosition(mob[i])); }
+                UnitDamage(hero, "GuassRifle", mob[i], 240.0 + 20.0 * level);
+            }
+            i += 1;
+        }
+    }
+}
+
+void label (int id, string value) {
+    DialogControlSetPropertyAsText(id, c_triggerControlPropertyText, localTeam, StringToText(value));
+}
+
+int panelPart (int parent, int kind, int x, int y, int w, int h, string caption, string hint) {
+    int id = DialogControlCreate(parent, kind);
+    DialogControlSetSize(id, localTeam, w, h);
+    DialogControlSetPosition(id, localTeam, c_anchorTopLeft, x, y);
+    DialogControlSetVisible(id, localTeam, true);
+    label(id, caption);
+    if (hint != "") { DialogControlSetPropertyAsText(id, c_triggerControlPropertyTooltip, localTeam, StringToText(hint)); }
+    return id;
+}
+
+void toggleWorkshop (bool open) {
+    storeOpen = open;
+    DialogSetVisible(workshop, localTeam, open);
+}
+
+void refresh () {
+    int i = 0;
+    string value;
+    string status;
+    if (pauseLeft > 0) {
+        status = "第 " + IntToString(waveNo + 1) + " 波   ·   " + IntToString(pauseLeft) + " 秒后";
+        if ((waveNo + 1) % 5 == 0) { status += "   英雄来袭"; }
+    }
+    else {
+        status = "第 " + IntToString(waveNo) + " / 36 波   ·   敌军 " + IntToString(live);
+    }
+    label(line1, "<c val=\"65DFFF\">ATTACK ON HERO</c>     " + status);
+    value = "铁隼  Lv." + IntToString(level) + "     击杀 " + IntToString(kills) + "/" + IntToString(level * (level + 3));
+    if (respawn > 0) { value = "重返战场  " + IntToString(respawn) + " 秒"; }
+    else if (overdrive > 0) { value += "   超载 " + IntToString(overdrive) + "s"; }
+    label(line2, value);
+    label(line3, "基地 " + IntToString(UnitGetPropertyInt(hq, c_unitPropLife, true)) + " / 4500     攻 +" + IntToString(arms) + "    防 +" + IntToString(plate));
+    while (i < 4) {
+        value = skill[i];
+        if (level < needed[i]) { value += "  Lv." + IntToString(needed[i]); }
+        else if (cooldown[i] > 0) { value += "  " + IntToString(cooldown[i]) + "s"; }
+        label(buttons[i], value);
+        DialogControlSetEnabled(buttons[i], localTeam, level >= needed[i] && cooldown[i] == 0 && respawn == 0);
+        i += 1;
+    }
+    label(buyA, "U   火力强化     " + IntToString(arms) + "  →  " + IntToString(arms + 1));
+    label(buyD, "I    装甲强化     " + IntToString(plate) + "  →  " + IntToString(plate + 1));
+    DialogControlSetEnabled(nextBtn, localTeam, pauseLeft > 0);
+}
+
+bool clickHUD (bool check, bool run) {
+    int id = EventDialogControl();
+    int i = 0;
+    if (finished) { return true; }
+    while (i < 4) {
+        if (id == buttons[i]) { cast(i); }
+        i += 1;
+    }
+    if (id == focusBtn) { selectGunner(); }
+    if (id == storeBtn) { toggleWorkshop(!storeOpen); }
+    if (id == buyA) { improve(true); }
+    if (id == buyD) { improve(false); }
+    if (id == nextBtn && pauseLeft > 0) { pauseLeft = 1; }
+    refresh();
+    return true;
+}
+
+void commandKey (int key) {
+    if (finished) { return; }
+    if (key == c_keyQ) { cast(0); }
+    if (key == c_keyW) { cast(1); }
+    if (key == c_keyE) { cast(2); }
+    if (key == c_keyR) { cast(3); }
+    if (key == c_keyU) { improve(true); }
+    if (key == c_keyI) { improve(false); }
+    if (key == c_keyF3) { selectGunner(); }
+    if (key == c_keyF4) { toggleWorkshop(!storeOpen); }
+    refresh();
+}
+
+bool keyboard (bool check, bool run) {
+    commandKey(EventKeyPressed());
+    return true;
+}
+
+// The same commands remain usable with custom key layouts and in local client tests.
+bool chatControl (bool check, bool run) {
+    string line = EventChatMessage(false);
+    if (line == "-shop") { commandKey(c_keyF4); }
+    if (line == "-u") { commandKey(c_keyU); }
+    if (line == "-i") { commandKey(c_keyI); }
+    if (line == "-q") { commandKey(c_keyQ); }
+    if (line == "-w") { commandKey(c_keyW); }
+    if (line == "-e") { commandKey(c_keyE); }
+    if (line == "-r") { commandKey(c_keyR); }
+    return true;
+}
+
+bool openBay (bool check, bool run) {
+    if (EventUnit() == forge && !finished) { toggleWorkshop(true); }
+    return true;
+}
+
+void buildHUD () {
+    int b = c_triggerControlTypeButton;
+    int l = c_triggerControlTypeLabel;
+    int i = 0;
+    trigger t;
+    needed[0] = 1;
+    needed[1] = 2;
+    needed[2] = 4;
+    needed[3] = 6;
+    skill[0] = "Q  榴弹";
+    skill[1] = "W  超载";
+    skill[2] = "E  抢修";
+    skill[3] = "R  轰炸";
+    hud = DialogCreate(414, 257, c_anchorTopLeft, 12, 54, false);
+    line1 = panelPart(hud, l, 27, 24, 370, 26, "", "");
+    line2 = panelPart(hud, l, 27, 54, 364, 26, "", "");
+    line3 = panelPart(hud, l, 27, 83, 364, 26, "", "");
+    buttons[0] = panelPart(hud, b, 20, 112, 185, 40, "", "轰击 15 格内最近敌人，伤害半径 5.5 格。冷却 6 秒。");
+    buttons[1] = panelPart(hud, b, 208, 112, 185, 40, "", "8 秒内机枪火力翻倍。冷却 18 秒。");
+    buttons[2] = panelPart(hud, b, 20, 152, 185, 40, "", "恢复自身生命并为基地修复 400 点耐久。冷却 22 秒。");
+    buttons[3] = panelPart(hud, b, 208, 152, 185, 40, "", "向两路所有敌人发动空袭。冷却 45 秒。");
+    focusBtn = panelPart(hud, b, 20, 195, 118, 40, "F3  英雄", "选中铁隼并移动镜头");
+    storeBtn = panelPart(hud, b, 139, 195, 132, 40, "F4 升级", "远程打开或收起基地西侧的升级房");
+    nextBtn = panelPart(hud, b, 272, 195, 121, 40, "迎战", "跳过本次休整");
+    workshop = DialogCreate(414, 188, c_anchorTopLeft, 12, 314, false);
+    panelPart(workshop, l, 26, 22, 368, 28, "<c val=\"FFCE73\">升级房</c>     即时生效  ·  可连续购买", "");
+    panelPart(workshop, l, 26, 50, 368, 24, "每级 25 晶矿，晶矿不足时用 12 瓦斯", "");
+    buyA = panelPart(workshop, b, 22, 79, 368, 41, "", "每级增加 6 点机枪伤害");
+    buyD = panelPart(workshop, b, 22, 121, 368, 41, "", "每级增加 1 点护甲、55 点生命上限和当前生命");
+    DialogSetVisible(hud, localTeam, true);
+    toggleWorkshop(false);
+    t = TriggerCreate("clickHUD");
+    while (i < 4) {
+        TriggerAddEventDialogControl(t, 1, buttons[i], c_triggerControlEventTypeClick);
+        i += 1;
+    }
+    TriggerAddEventDialogControl(t, 1, focusBtn, c_triggerControlEventTypeClick);
+    TriggerAddEventDialogControl(t, 1, storeBtn, c_triggerControlEventTypeClick);
+    TriggerAddEventDialogControl(t, 1, nextBtn, c_triggerControlEventTypeClick);
+    TriggerAddEventDialogControl(t, 1, buyA, c_triggerControlEventTypeClick);
+    TriggerAddEventDialogControl(t, 1, buyD, c_triggerControlEventTypeClick);
+    t = TriggerCreate("keyboard");
+    TriggerAddEventKeyPressed(t, 1, c_keyQ, true, 2, 2, 2);
+    TriggerAddEventKeyPressed(t, 1, c_keyW, true, 2, 2, 2);
+    TriggerAddEventKeyPressed(t, 1, c_keyE, true, 2, 2, 2);
+    TriggerAddEventKeyPressed(t, 1, c_keyR, true, 2, 2, 2);
+    TriggerAddEventKeyPressed(t, 1, c_keyU, true, 2, 2, 2);
+    TriggerAddEventKeyPressed(t, 1, c_keyI, true, 2, 2, 2);
+    TriggerAddEventKeyPressed(t, 1, c_keyF3, true, 2, 2, 2);
+    TriggerAddEventKeyPressed(t, 1, c_keyF4, true, 2, 2, 2);
+    TriggerAddEventUnitSelected(TriggerCreate("openBay"), UnitRefFromUnit(forge), 1, true);
+    TriggerAddEventChatMessage(TriggerCreate("chatControl"), 1, "-", false);
+    refresh();
+}
+
+void outposts () {
+    point p = UnitGetPosition(hero);
+    if (DistanceBetweenPoints(p, UnitGetPosition(clinic)) <= 6.0) { repair(hero, 95); }
+    if (boostL > 0) { boostL -= 1; }
+    if (boostR > 0) { boostR -= 1; }
+    if (boostL == 0 && DistanceBetweenPoints(p, Point(40.0, 61.0)) < 3.0) {
+        boostL = 45;
+        overdrive = 15;
+        applyStats();
+        floatAt(p, "火力翻倍  15s");
+    }
+    if (boostR == 0 && DistanceBetweenPoints(p, Point(88.0, 61.0)) < 3.0) {
+        boostR = 45;
+        repair(hero, 100000);
+        repair(hq, 500);
+        floatAt(p, "补给已送达");
+    }
+}
+
+bool missionClock (bool check, bool run) {
+    int i = 0;
+    if (finished) { return true; }
+    while (i < 4) {
+        if (cooldown[i] > 0) { cooldown[i] -= 1; }
+        i += 1;
+    }
+    if (overdrive > 0) {
+        overdrive -= 1;
+        if (overdrive == 0) { applyStats(); }
+    }
+    if (respawn > 0) {
+        respawn -= 1;
+        if (respawn == 0) {
+            UnitCreate(1, "Marine", 0, 1, Point(62.0, 98.0), 270.0);
+            hero = UnitLastCreated();
+            armGunner();
+        }
+    }
+    if (UnitIsAlive(hero)) { outposts(); }
+    if (pauseLeft > 0) {
+        pauseLeft -= 1;
+        if (pauseLeft == 0) { beginWave(); }
+    }
+    else if (live > 0) {
+        age += 1;
+        patrol();
+    }
+    else if (waveNo >= LAST_WAVE) {
+        finished = true;
+        say("防线坚守成功    36 波已肃清");
+        GameOver(1, c_gameOverVictory, true, true);
+        return true;
+    }
+    else {
+        pauseLeft = 10;
+        if (UnitIsAlive(hero)) { repair(hero, 120); }
+        say("防线安全    10 秒休整    F4 开启升级房");
+    }
+    refresh();
+    return true;
+}
+
+unit placed (int id, string kind, fixed x, fixed y) {
+    unit u = UnitFromId(id);
+    if (u == null || UnitGetType(u) != kind) {
+        UnitCreate(1, kind, 0, 1, Point(x, y), 270.0);
+        u = UnitLastCreated();
+    }
+    return u;
+}
+
+bool deploy (bool check, bool run) {
+    localTeam = PlayerGroupSingle(1);
+    VisEnable(c_visTypeFog, false);
+    VisEnable(c_visTypeMask, false);
+    PlayerSetAlliance(1, c_allianceIdPassive, 15, false);
+    PlayerSetAlliance(15, c_allianceIdPassive, 1, false);
+    PlayerSetColorIndex(1, 2, true);
+    PlayerSetColorIndex(15, 1, true);
+    CameraSetValue(1, c_cameraValueDistance, 41.0, 0.2, 0.0, 0.0);
+    PlayerModifyPropertyInt(1, c_playerPropMinerals, c_playerPropOperSetTo, 75);
+    PlayerModifyPropertyInt(1, c_playerPropVespene, c_playerPropOperSetTo, 0);
+    hq = placed(1, "CommandCenter", 64.5, 106.5);
+    forge = placed(2, "EngineeringBay", 55.5, 103.5);
+    clinic = placed(3, "SupplyDepot", 75.0, 103.0);
+    hero = placed(4, "Marine", 62.0, 98.0);
+    UnitSetPropertyInt(hq, c_unitPropLifeMax, 4500);
+    UnitSetPropertyInt(hq, c_unitPropLife, 4500);
+    UnitSetState(forge, c_unitStateInvulnerable, true);
+    UnitSetState(clinic, c_unitStateInvulnerable, true);
+    UnitSetState(clinic, c_unitStateSelectable, false);
+    UnitAbilityEnable(hq, "CommandCenterLiftOff", false);
+    UnitAbilityEnable(hq, "UpgradeToPlanetaryFortress", false);
+    UnitAbilityEnable(hq, "UpgradeToOrbital", false);
+    UnitAbilityEnable(hq, "CommandCenterTrain", false);
+    UnitAbilityEnable(hq, "CommandCenterTransport", false);
+    UnitAbilityEnable(forge, "EngineeringBayResearch", false);
+    signAt(Point(55.5, 103.5), "<c val=\"FFDA82\">升级房   F4</c>", 4.0);
+    signAt(Point(75.0, 103.0), "<c val=\"85FFC8\">维修站   +95/s</c>", 3.6);
+    signAt(Point(40.0, 61.0), "<c val=\"FFCE73\">超载补给</c>", 1.0);
+    signAt(Point(88.0, 61.0), "<c val=\"85FFC8\">医疗补给</c>", 1.0);
+    signAt(Point(49.0, 16.0), "<c val=\"FF9779\">西线</c>", 1.0);
+    signAt(Point(79.0, 16.0), "<c val=\"FF9779\">东线</c>", 1.0);
+    armGunner();
+    buildHUD();
+    TriggerAddEventUnitDied(TriggerCreate("onDeath"), null);
+    TriggerAddEventTimePeriodic(TriggerCreate("missionClock"), 1.0, c_timeGame);
+    say("守住北部指挥中心    敌人从南侧两路进攻    每 5 波迎战英雄组");
+    return true;
+}
+
+void AOH_Start () {
+    TriggerAddEventMapInit(TriggerCreate("deploy"));
+}
+
+void InitMap () {
+    libNtve_InitLib();
+    AOH_Start();
+}

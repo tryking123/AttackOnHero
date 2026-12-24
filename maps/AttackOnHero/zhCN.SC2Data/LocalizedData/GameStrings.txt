@@ -1,0 +1,10 @@
+DocInfo/Name=Attack On Hero
+DocInfo/DescShort=守住农场北侧的指挥中心，抵挡双路虫群的 36 波进攻。
+DocInfo/DescLong=守住农场北侧的指挥中心，抵挡双路虫群的 36 波进攻。
+MapInfo/Player00/Name=Neutral
+MapInfo/Player01/Name=Player 1
+MapInfo/Player15/Name=Hostile
+Unit/Name/Marine=铁隼
+Unit/Name/EngineeringBay=升级房
+Unit/Name/SupplyDepot=维修站
+Unit/Name/CommandCenter=前线指挥中心

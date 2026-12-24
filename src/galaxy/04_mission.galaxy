@@ -1,0 +1,114 @@
+void outposts () {
+    point p = UnitGetPosition(hero);
+    if (DistanceBetweenPoints(p, UnitGetPosition(clinic)) <= 6.0) { repair(hero, 95); }
+    if (boostL > 0) { boostL -= 1; }
+    if (boostR > 0) { boostR -= 1; }
+    if (boostL == 0 && DistanceBetweenPoints(p, Point(40.0, 61.0)) < 3.0) {
+        boostL = 45;
+        overdrive = 15;
+        applyStats();
+        floatAt(p, "火力翻倍  15s");
+    }
+    if (boostR == 0 && DistanceBetweenPoints(p, Point(88.0, 61.0)) < 3.0) {
+        boostR = 45;
+        repair(hero, 100000);
+        repair(hq, 500);
+        floatAt(p, "补给已送达");
+    }
+}
+
+bool missionClock (bool check, bool run) {
+    int i = 0;
+    if (finished) { return true; }
+    while (i < 4) {
+        if (cooldown[i] > 0) { cooldown[i] -= 1; }
+        i += 1;
+    }
+    if (overdrive > 0) {
+        overdrive -= 1;
+        if (overdrive == 0) { applyStats(); }
+    }
+    if (respawn > 0) {
+        respawn -= 1;
+        if (respawn == 0) {
+            UnitCreate(1, "Marine", 0, 1, Point(62.0, 98.0), 270.0);
+            hero = UnitLastCreated();
+            armGunner();
+        }
+    }
+    if (UnitIsAlive(hero)) { outposts(); }
+    if (pauseLeft > 0) {
+        pauseLeft -= 1;
+        if (pauseLeft == 0) { beginWave(); }
+    }
+    else if (live > 0) {
+        age += 1;
+        patrol();
+    }
+    else if (waveNo >= LAST_WAVE) {
+        finished = true;
+        say("防线坚守成功    36 波已肃清");
+        GameOver(1, c_gameOverVictory, true, true);
+        return true;
+    }
+    else {
+        pauseLeft = 10;
+        if (UnitIsAlive(hero)) { repair(hero, 120); }
+        say("防线安全    10 秒休整    F4 开启升级房");
+    }
+    refresh();
+    return true;
+}
+
+unit placed (int id, string kind, fixed x, fixed y) {
+    unit u = UnitFromId(id);
+    if (u == null || UnitGetType(u) != kind) {
+        UnitCreate(1, kind, 0, 1, Point(x, y), 270.0);
+        u = UnitLastCreated();
+    }
+    return u;
+}
+
+bool deploy (bool check, bool run) {
+    localTeam = PlayerGroupSingle(1);
+    VisEnable(c_visTypeFog, false);
+    VisEnable(c_visTypeMask, false);
+    PlayerSetAlliance(1, c_allianceIdPassive, 15, false);
+    PlayerSetAlliance(15, c_allianceIdPassive, 1, false);
+    PlayerSetColorIndex(1, 2, true);
+    PlayerSetColorIndex(15, 1, true);
+    CameraSetValue(1, c_cameraValueDistance, 41.0, 0.2, 0.0, 0.0);
+    PlayerModifyPropertyInt(1, c_playerPropMinerals, c_playerPropOperSetTo, 75);
+    PlayerModifyPropertyInt(1, c_playerPropVespene, c_playerPropOperSetTo, 0);
+    hq = placed(1, "CommandCenter", 64.5, 106.5);
+    forge = placed(2, "EngineeringBay", 55.5, 103.5);
+    clinic = placed(3, "SupplyDepot", 75.0, 103.0);
+    hero = placed(4, "Marine", 62.0, 98.0);
+    UnitSetPropertyInt(hq, c_unitPropLifeMax, 4500);
+    UnitSetPropertyInt(hq, c_unitPropLife, 4500);
+    UnitSetState(forge, c_unitStateInvulnerable, true);
+    UnitSetState(clinic, c_unitStateInvulnerable, true);
+    UnitSetState(clinic, c_unitStateSelectable, false);
+    UnitAbilityEnable(hq, "CommandCenterLiftOff", false);
+    UnitAbilityEnable(hq, "UpgradeToPlanetaryFortress", false);
+    UnitAbilityEnable(hq, "UpgradeToOrbital", false);
+    UnitAbilityEnable(hq, "CommandCenterTrain", false);
+    UnitAbilityEnable(hq, "CommandCenterTransport", false);
+    UnitAbilityEnable(forge, "EngineeringBayResearch", false);
+    signAt(Point(55.5, 103.5), "<c val=\"FFDA82\">升级房   F4</c>", 4.0);
+    signAt(Point(75.0, 103.0), "<c val=\"85FFC8\">维修站   +95/s</c>", 3.6);
+    signAt(Point(40.0, 61.0), "<c val=\"FFCE73\">超载补给</c>", 1.0);
+    signAt(Point(88.0, 61.0), "<c val=\"85FFC8\">医疗补给</c>", 1.0);
+    signAt(Point(49.0, 16.0), "<c val=\"FF9779\">西线</c>", 1.0);
+    signAt(Point(79.0, 16.0), "<c val=\"FF9779\">东线</c>", 1.0);
+    armGunner();
+    buildHUD();
+    TriggerAddEventUnitDied(TriggerCreate("onDeath"), null);
+    TriggerAddEventTimePeriodic(TriggerCreate("missionClock"), 1.0, c_timeGame);
+    say("守住北部指挥中心    敌人从南侧两路进攻    每 5 波迎战英雄组");
+    return true;
+}
+
+void AOH_Start () {
+    TriggerAddEventMapInit(TriggerCreate("deploy"));
+}

@@ -1,0 +1,188 @@
+point waypoint (int side, int step) {
+    if (step == 0) { return Point(64.0 + 15.0 * side, 16.0); }
+    if (step == 1) { return Point(64.0 + 10.0 * side, 43.0); }
+    if (step == 2) { return Point(64.0 + 13.0 * side, 70.0); }
+    if (step == 3) { return Point(64.0 + 4.0 * side, 93.0); }
+    return UnitGetPosition(hq);
+}
+
+void advance (int i) {
+    int j = stage[i];
+    int queue = c_orderQueueReplace;
+    while (j < 4) {
+        UnitIssueOrder(mob[i], OrderTargetingPoint(AbilityCommand("attack", 0), waypoint(lane[i], j)), queue);
+        queue = c_orderQueueAddToEnd;
+        j += 1;
+    }
+    UnitIssueOrder(mob[i], OrderTargetingPoint(AbilityCommand("attack", 0), UnitGetPosition(hq)), queue);
+}
+
+void enemy (string kind, int side, int elite, string title) {
+    int i = spawned;
+    int hp;
+    point p = PointWithOffset(waypoint(side, 0), IntToFixed((i % 5) - 2) * 1.4, IntToFixed((i / 5) % 5));
+    UnitCreate(1, kind, 0, 15, p, 90.0);
+    mob[i] = UnitLastCreated();
+    if (mob[i] == null) { return; }
+    stage[i] = 1;
+    lane[i] = side;
+    role[i] = elite;
+    stuck[i] = 0;
+    lastY[i] = 16.0;
+    mark[i] = 0;
+    hp = UnitGetPropertyInt(mob[i], c_unitPropLifeMax, true) + waveNo * 4;
+    if (elite != 0) {
+        hp = hp * 3 + waveNo * 55 + 300;
+        UnitSetScale(mob[i], 150.0, 150.0, 150.0);
+        UnitSetTeamColorIndex(mob[i], 4);
+        mark[i] = signAt(p, "<c val=\"FFAA64\">★  " + title + "</c>", 2.7);
+        TextTagAttachToUnit(mark[i], mob[i], 4.0);
+    }
+    UnitSetPropertyInt(mob[i], c_unitPropLifeMax, hp);
+    UnitSetPropertyInt(mob[i], c_unitPropLife, hp);
+    UnitSetPropertyFixed(mob[i], c_unitPropMovementSpeed, 3.35 + IntToFixed(waveNo) * 0.04);
+    advance(i);
+    live += 1;
+    spawned += 1;
+}
+
+void beginWave () {
+    int i = 0;
+    int side = -1;
+    int primary = -1;
+    string kind;
+    string message;
+    waveNo += 1;
+    age = 0;
+    spawned = 0;
+    pauseLeft = 0;
+    if (waveNo % 2 == 0) { primary = 1; }
+    while (i < 6 + waveNo) {
+        side = primary;
+        if (i % 3 == 1) { side = -primary; }
+        kind = "Zergling";
+        if (waveNo >= 2 && i % 4 == 0) { kind = "Roach"; }
+        if (waveNo >= 3 && i % 4 == 1) { kind = "Hydralisk"; }
+        if (waveNo >= 6 && i % 7 == 3) { kind = "Mutalisk"; }
+        if (waveNo >= 9 && i % 9 == 2) { kind = "Ultralisk"; }
+        enemy(kind, side, 0, "");
+        i += 1;
+    }
+    message = "第 " + IntToString(waveNo) + " 波";
+    if (primary < 0) { message += "    西线主攻"; }
+    else { message += "    东线主攻"; }
+    if (waveNo % 5 == 0) {
+        enemy("Ultralisk", primary, 1, "裂阵者");
+        enemy("Hydralisk", -primary, 2, "织血者");
+        message += "    英雄组  裂阵者 + 织血者";
+        if (waveNo >= 15) {
+            enemy("Mutalisk", primary, 3, "雷翼");
+            message += " + 雷翼";
+        }
+    }
+    if (waveNo == LAST_WAVE) { message += "    最后防线"; }
+    say(message);
+}
+
+void patrol () {
+    int i = 0;
+    int j;
+    unit u;
+    point p;
+    fixed y;
+    while (i < spawned) {
+        u = mob[i];
+        if (u != null && UnitIsAlive(u)) {
+            p = UnitGetPosition(u);
+            y = PointGetY(p);
+            if (stage[i] < 4 && y >= PointGetY(waypoint(lane[i], stage[i])) - 2.0) { stage[i] += 1; }
+            if (y <= lastY[i] + 0.1) { stuck[i] += 1; }
+            else { stuck[i] = 0; }
+            lastY[i] = y;
+            if (UnitOrderCount(u) == 0 || stuck[i] == 6 || stuck[i] % 15 == 14) {
+                if (stage[i] == 4 && (!UnitIsAlive(hero) || DistanceBetweenPoints(p, UnitGetPosition(hero)) > 9.0)) {
+                    UnitIssueOrder(u, OrderTargetingUnit(AbilityCommand("attack", 0), hq), c_orderQueueReplace);
+                }
+                else { advance(i); }
+            }
+            // A stranded attacker may rejoin its own route, never skip a defended chokepoint.
+            if (stuck[i] > 12 && DistanceBetweenPoints(p, UnitGetPosition(hq)) > 12.0 && (!UnitIsAlive(hero) || DistanceBetweenPoints(p, UnitGetPosition(hero)) > 10.0)) {
+                UnitSetPosition(u, PointWithOffset(p, 0.0, 2.0), false);
+                stuck[i] = 0;
+                advance(i);
+            }
+            if (role[i] == 1 && age % 6 == 0) {
+                if (UnitIsAlive(hero) && DistanceBetweenPoints(p, UnitGetPosition(hero)) < 4.5) { UnitDamage(u, "GuassRifle", hero, 65.0); }
+                if (DistanceBetweenPoints(p, UnitGetPosition(hq)) < 6.0) { UnitDamage(u, "GuassRifle", hq, 150.0); }
+                libNtve_gf_CreateExplosionAtPoint(1, libNtve_ge_ExplosionType_Zerg, p);
+            }
+            if (role[i] == 2 && age % 4 == 0) {
+                j = 0;
+                while (j < spawned) {
+                    if (mob[j] != null && DistanceBetweenPoints(p, UnitGetPosition(mob[j])) < 8.0) { repair(mob[j], 45); }
+                    j += 1;
+                }
+                floatAt(p, "<c val=\"90FF94\">群体再生</c>");
+            }
+            if (role[i] == 3 && age % 5 == 0 && UnitIsAlive(hero) && DistanceBetweenPoints(p, UnitGetPosition(hero)) < 10.0) {
+                UnitDamage(u, "GuassRifle", hero, 95.0);
+                libNtve_gf_CreateExplosionAtPoint(1, libNtve_ge_ExplosionType_Protoss, UnitGetPosition(hero));
+            }
+        }
+        i += 1;
+    }
+}
+
+void cast (int index) {
+    int i = 0;
+    point center;
+    fixed dist;
+    fixed best = 15.0;
+    if (!UnitIsAlive(hero) || level < needed[index] || cooldown[index] > 0) { return; }
+    if (index == 0) {
+        while (i < spawned) {
+            if (mob[i] != null) {
+                dist = DistanceBetweenPoints(UnitGetPosition(hero), UnitGetPosition(mob[i]));
+                if (dist < best) {
+                    best = dist;
+                    center = UnitGetPosition(mob[i]);
+                }
+            }
+            i += 1;
+        }
+        if (center == null) { say("15 格内没有目标"); return; }
+        cooldown[0] = 6;
+        libNtve_gf_CreateExplosionAtPoint(0, libNtve_ge_ExplosionType_Terran, center);
+        i = 0;
+        while (i < spawned) {
+            if (mob[i] != null && DistanceBetweenPoints(center, UnitGetPosition(mob[i])) <= 5.5) {
+                UnitDamage(hero, "GuassRifle", mob[i], 105.0 + 12.0 * level);
+            }
+            i += 1;
+        }
+    }
+    if (index == 1) {
+        if (overdrive >= 8) { say("火力加成仍在持续"); return; }
+        overdrive = 8;
+        cooldown[1] = 18;
+        applyStats();
+        floatAt(UnitGetPosition(hero), "火力翻倍");
+    }
+    if (index == 2) {
+        repair(hero, 350 + 60 * level);
+        repair(hq, 400);
+        cooldown[2] = 22;
+        floatAt(UnitGetPosition(hero), "<c val=\"80FFA1\">战地抢修</c>");
+    }
+    if (index == 3) {
+        if (live == 0) { return; }
+        cooldown[3] = 45;
+        while (i < spawned) {
+            if (mob[i] != null) {
+                if (i % 3 == 0) { libNtve_gf_CreateExplosionAtPoint(0, libNtve_ge_ExplosionType_Terran, UnitGetPosition(mob[i])); }
+                UnitDamage(hero, "GuassRifle", mob[i], 240.0 + 20.0 * level);
+            }
+            i += 1;
+        }
+    }
+}

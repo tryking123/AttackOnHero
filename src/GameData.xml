@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Catalog>
+    <CUnit id="Marine">
+        <LifeStart value="600"/>
+        <LifeMax value="600"/>
+        <LifeRegenRate value="5"/>
+        <LifeArmor value="1"/>
+        <Speed value="4.8"/>
+        <Sight value="14"/>
+        <Radius value="0.56"/>
+        <SeparationRadius value="0.56"/>
+        <MinimapRadius value="1.25"/>
+        <Attributes index="Heroic" value="1"/>
+    </CUnit>
+    <CWeaponLegacy id="GuassRifle">
+        <Range value="9"/>
+        <Period value="0.26"/>
+        <Backswing value="0.12"/>
+    </CWeaponLegacy>
+    <CEffectDamage id="GuassRifle">
+        <Amount value="24"/>
+    </CEffectDamage>
+</Catalog>
