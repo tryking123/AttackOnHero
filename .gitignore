@@ -1,0 +1,9 @@
+/.work/
+/.sc2mcp*
+**/.sc2mcp*
+*.bak
+*.SC2Map~
+*.log
+node_modules/
+.env
+__pycache__/

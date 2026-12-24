@@ -1,0 +1,7 @@
+* -text
+*.md text eol=lf
+*.mjs text eol=lf
+*.json text eol=lf
+src/**/*.galaxy text eol=lf
+*.SC2Map binary
+maps/** -text

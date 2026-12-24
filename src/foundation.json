@@ -1,0 +1,9 @@
+{
+  "kind": "map", "mapType": "arcade",
+  "name": "Attack On Hero",
+  "locales": ["zhCN", "enUS"],
+  "dependencies": {"mode":"standard", "expansion":"liberty", "campaign":false},
+  "map": {"width":128, "height":128},
+  "terrain": {"enabled":true, "tileSet":"Agria", "initialTexture":"AgriaDirt", "baseHeight":4},
+  "initialization": "empty"
+}
