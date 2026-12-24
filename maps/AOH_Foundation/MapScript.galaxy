@@ -1,0 +1,2 @@
+// Empty document bootstrap; gameplay is authored separately.
+void InitMap () { }
